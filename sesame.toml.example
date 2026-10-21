@@ -42,6 +42,9 @@ groups = ["admins", "dev"]
 [[access]]
 domain  = "app.example.com"
 subject = ["group:dev", "user:alice@example.org"]
+# Optional extra /verify response headers for this host. Placeholders: {email},
+# {user} (part before @), {name}, {groups}. Also list each in Caddy's copy_headers.
+headers = { "X-WEBAUTH-USER" = "{user}", "X-Webauth-Email" = "{email}" }
 
 [[access]]
 domain  = "*.internal.example.com"

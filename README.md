@@ -107,6 +107,23 @@ SMTP is configured in the `[smtp]` block: `host`, optional `port` (defaults to 5
 465 for `tls`, 25 for `none`), `tls`, `username`, `password` and `from`. Unknown keys are rejected at
 startup, so a typo fails loudly rather than silently taking a default.
 
+### Custom headers per host
+
+Some apps expect their own header names or formats (Grafana's `X-WEBAUTH-USER`, a bare username
+instead of an email). An `[[access]]` rule can add headers to the `/verify` response:
+
+```toml
+[[access]]
+domain  = "grafana.example.com"
+subject = ["group:dev"]
+headers = { "X-WEBAUTH-USER" = "{user}", "X-WEBAUTH-NAME" = "{name}", "X-Role" = "viewer" }
+```
+
+Placeholders: `{email}`, `{user}` (the part before the `@`), `{name}` (falls back to the email) and
+`{groups}` (comma-separated). Unknown placeholders fail at startup. Headers from every rule that
+grants the user access are merged in config order; a later rule wins on the same name. Add each name
+to Caddy's `copy_headers` so it is copied upstream and any client-supplied value is overwritten.
+
 ## Endpoints
 
 | Path       | Purpose                                                       |

@@ -6,6 +6,8 @@ app.example.com {
 	forward_auth 127.0.0.1:9091 {
 		uri /verify
 		copy_headers Remote-User Remote-Email Remote-Name Remote-Groups
+		# plus any names set via `headers` on this host's [[access]] rule, e.g.:
+		# copy_headers X-WEBAUTH-USER X-Webauth-Email
 	}
 	reverse_proxy 127.0.0.1:8080
 }

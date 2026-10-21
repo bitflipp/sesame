@@ -538,3 +538,65 @@ func TestSameOriginFailsClosed(t *testing.T) {
 		t.Errorf("POST with no Fetch Metadata and no Origin: status %d, want 403", w.Code)
 	}
 }
+
+func TestAccessRuleHeaders(t *testing.T) {
+	c := &Config{
+		ExternalURL: "https://auth.example.com",
+		Secret:      strings.Repeat("k", 32),
+		Session:     SessionConfig{CookieDomain: "example.com"},
+		SMTP:        SMTPConfig{Host: "localhost", From: "Sesame <a@example.com>"},
+		Access: []AccessRule{
+			{Domain: "app.example.com", Subject: []string{"*"}, Headers: map[string]string{"x-webauth-user": "{user}", "X-Role": "viewer"}},
+			{Domain: "*.example.com", Subject: []string{"group:dev"}, Headers: map[string]string{"X-Role": "dev", "X-Info": "{name}|{email}|{groups}"}},
+			{Domain: "app.example.com", Subject: []string{"group:ops"}, Headers: map[string]string{"X-Ops": "yes"}},
+		},
+		Users: []User{{Email: "alice@example.com", Groups: []string{"dev", "x"}}},
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := c.Lookup("alice@example.com")
+	h := c.ExtraHeaders(u, "app.example.com")
+	for k, want := range map[string]string{"X-Webauth-User": "alice", "X-Role": "dev", "X-Info": "alice@example.com|alice@example.com|dev,x", "X-Ops": ""} {
+		if got := h.Get(k); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+	if h := c.ExtraHeaders(u, "other.test"); len(h) != 0 {
+		t.Errorf("ungranted host got headers: %v", h)
+	}
+}
+
+func TestAccessRuleHeadersValidation(t *testing.T) {
+	for name, hdr := range map[string]map[string]string{
+		"bad name":    {"X Bad": "v"},
+		"reserved":    {"Host": "v"},
+		"placeholder": {"X-A": "{nope}"},
+		"stray brace": {"X-A": "{email"},
+	} {
+		c := &Config{
+			ExternalURL: "https://auth.example.com",
+			Secret:      strings.Repeat("k", 32),
+			Session:     SessionConfig{CookieDomain: "example.com"},
+			SMTP:        SMTPConfig{Host: "localhost", From: "a@example.com"},
+			Access:      []AccessRule{{Domain: "a.example.com", Subject: []string{"*"}, Headers: hdr}},
+			Users:       []User{{Email: "a@example.com"}},
+		}
+		if err := c.validate(); err == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
+	}
+}
+
+func TestVerifyExtraHeaders(t *testing.T) {
+	s, _ := newTestServer(t)
+	s.cfg.Access[0].Headers = map[string]string{"X-Webauth-User": "{user}"}
+	r := httptest.NewRequest("GET", "/verify", nil)
+	r.Header.Set("X-Forwarded-Host", "app.example.com")
+	r.AddCookie(&http.Cookie{Name: s.cfg.Session.CookieName, Value: s.sign(claims{Kind: kindSession, Email: "alice@example.com", Expires: s.now().Add(time.Hour).Unix()})})
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 200 || w.Header().Get("X-Webauth-User") != "alice" || w.Header().Get("Remote-User") != "alice@example.com" {
+		t.Fatalf("got %d %v", w.Code, w.Header())
+	}
+}

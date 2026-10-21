@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/mail"
 	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -74,9 +76,14 @@ type PasskeyConfig struct {
 // AccessRule grants the listed subjects access to a protected host. Domain is
 // an exact host or a "*.example.com" wildcard. Subjects are "user:<email>",
 // "group:<name>" or "*" (any signed-in user). Hosts matched by no rule are denied.
+//
+// Headers optionally adds response headers to /verify for hosts the rule
+// grants. Values may use {email}, {user} (the part before the @), {name}
+// (falling back to the email) and {groups} (comma-separated).
 type AccessRule struct {
-	Domain  string   `toml:"domain"`
-	Subject []string `toml:"subject"`
+	Domain  string            `toml:"domain"`
+	Subject []string          `toml:"subject"`
+	Headers map[string]string `toml:"headers"`
 }
 
 type User struct {
@@ -270,8 +277,36 @@ func (c *Config) validate() error {
 				return fmt.Errorf(`access[%d]: invalid subject %q (want "user:<email>", "group:<name>" or "*")`, i, sub)
 			}
 		}
+		for k, v := range r.Headers {
+			if !validHeaderName(k) {
+				return fmt.Errorf("access[%d]: invalid header name %q", i, k)
+			}
+			if rest := headerPlaceholder.ReplaceAllString(v, ""); strings.ContainsAny(rest, "{}") {
+				return fmt.Errorf("access[%d]: header %q: unknown placeholder in %q (want {email}, {user}, {name} or {groups})", i, k, v)
+			}
+		}
 	}
 	return nil
+}
+
+var headerPlaceholder = regexp.MustCompile(`\{(email|user|name|groups)\}`)
+
+// validHeaderName accepts RFC 9110 tokens and refuses names that would
+// interfere with the proxied request framing.
+func validHeaderName(k string) bool {
+	if k == "" {
+		return false
+	}
+	for _, r := range k {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("!#$%&'*+-.^_`|~", r)) {
+			return false
+		}
+	}
+	switch strings.ToLower(k) {
+	case "host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "set-cookie", "cookie":
+		return false
+	}
+	return true
 }
 
 // Lookup returns the configured user for an email address.
@@ -317,6 +352,42 @@ func weakSecret(secret []byte) bool {
 
 // Authorize reports whether user may access the given host.
 func (c *Config) Authorize(u User, host string) bool {
+	return len(c.grants(u, host)) > 0
+}
+
+// ExtraHeaders returns the headers configured on the rules that grant user
+// access to host, in rule order (a later rule wins on the same header name).
+func (c *Config) ExtraHeaders(u User, host string) http.Header {
+	name := u.Name
+	if name == "" {
+		name = u.Email
+	}
+	local, _, _ := strings.Cut(u.Email, "@")
+	rep := strings.NewReplacer("{email}", u.Email, "{user}", local, "{name}", name, "{groups}", strings.Join(u.Groups, ","))
+	var out http.Header
+	for _, r := range c.grants(u, host) {
+		for k, v := range r.Headers {
+			if out == nil {
+				out = http.Header{}
+			}
+			out.Set(k, stripControl(rep.Replace(v)))
+		}
+	}
+	return out
+}
+
+func stripControl(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// grants returns the rules that match host and include user as a subject.
+func (c *Config) grants(u User, host string) []AccessRule {
+	var out []AccessRule
 	host = strings.ToLower(host)
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -328,17 +399,13 @@ func (c *Config) Authorize(u User, host string) bool {
 		}
 		for _, sub := range r.Subject {
 			kind, val, _ := strings.Cut(sub, ":")
-			switch {
-			case sub == "*":
-				return true
-			case kind == "user" && val == u.Email:
-				return true
-			case kind == "group" && slices.Contains(u.Groups, val):
-				return true
+			if sub == "*" || (kind == "user" && val == u.Email) || (kind == "group" && slices.Contains(u.Groups, val)) {
+				out = append(out, r)
+				break
 			}
 		}
 	}
-	return false
+	return out
 }
 
 func domainMatches(pattern, host string) bool {

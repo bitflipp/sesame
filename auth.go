@@ -238,6 +238,9 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 		h.Set("Remote-Email", u.Email)
 		h.Set("Remote-Name", name)
 		h.Set("Remote-Groups", strings.Join(u.Groups, ","))
+		for k, v := range s.cfg.ExtraHeaders(u, r.Header.Get("X-Forwarded-Host")) {
+			h[k] = v
+		}
 		w.WriteHeader(http.StatusOK)
 		return
 	}
