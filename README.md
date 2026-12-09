@@ -158,7 +158,8 @@ The passkey endpoints answer JSON instead, since only the page script calls them
   distinct bytes; generate a random one.
 - `smtp.tls = "none"` sends codes unencrypted and warns at startup; use `starttls` or `tls` unless the
   relay is on localhost.
-- Pending codes live in memory, so a restart invalidates unredeemed codes.
+- Pending codes live in memory, so a restart invalidates unredeemed codes. Requesting a code while one
+  is pending resends it and keeps its attempt count, so strangers cannot invalidate yours.
 - Passkeys are client-side discoverable credentials, so sign-in needs no username and reveals whether
   an account exists only by failing generically. The relying party ID defaults to `session.cookie_domain`
   and is checked at startup to be the portal host or a parent of it.

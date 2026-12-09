@@ -40,7 +40,7 @@ func NewOTPStore(t TokenConfig) *OTPStore {
 	}
 }
 
-// Issue creates a fresh token for email, replacing any pending one. Both the
+// Issue creates a fresh token for email, or resends the pending one. Both the
 // email and the client IP are rate limited. Neither counter is charged unless
 // both are under the limit, so a request rejected by one bucket cannot consume
 // quota from the other.
@@ -63,6 +63,13 @@ func (s *OTPStore) Issue(email, ip string) (string, error) {
 	}
 	s.issued[emailKey] = append(recentEmail, now)
 	s.issued[ipKey] = append(recentIP, now)
+	// A request while a code is still pending resends that code and keeps its
+	// attempt count. Replacing it would let anyone who knows an address
+	// invalidate the owner's code, and would reset the guess counter.
+	if e, ok := s.entries[email]; ok && now.Before(e.expires) {
+		e.expires = now.Add(s.ttl)
+		return e.code, nil
+	}
 	code, err := randomDigits(s.length)
 	if err != nil {
 		return "", err
