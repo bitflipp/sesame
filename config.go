@@ -71,6 +71,10 @@ type PasskeyConfig struct {
 	Store  string `toml:"store"`
 	RPID   string `toml:"rp_id"`
 	RPName string `toml:"rp_name"`
+
+	// RegisterMaxAge is how recently the user must have signed in (by code or
+	// passkey) to add a passkey; default 5m.
+	RegisterMaxAge time.Duration `toml:"register_max_age"`
 }
 
 // AccessRule grants the listed subjects access to a protected host. Domain is
@@ -210,6 +214,12 @@ func (c *Config) validate() error {
 		}
 		if p.RPName == "" {
 			p.RPName = "Sesame"
+		}
+		if p.RegisterMaxAge < 0 {
+			return errors.New("passkey.register_max_age must not be negative")
+		}
+		if p.RegisterMaxAge == 0 {
+			p.RegisterMaxAge = 5 * time.Minute
 		}
 	}
 

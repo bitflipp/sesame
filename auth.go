@@ -313,6 +313,15 @@ func (s *Server) safeRedirect(rd string) string {
 	return ""
 }
 
+// recentlyAuthenticated reports whether the session cookie was minted by a
+// sign-in within passkey.register_max_age. Registering a passkey creates a
+// credential that outlives the cookie, so a replayed or leaked cookie alone
+// must not be enough.
+func (s *Server) recentlyAuthenticated(c claims) bool {
+	age := s.now().Sub(time.Unix(c.Issued, 0))
+	return c.Issued > 0 && age >= 0 && age <= s.cfg.Passkey.RegisterMaxAge
+}
+
 // rateKey is the per-client key for rate limits: the client IP, with IPv6
 // addresses collapsed to their /64 so one subscriber cannot mint unlimited
 // "distinct" clients from a delegated prefix.

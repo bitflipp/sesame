@@ -449,13 +449,17 @@ func (s *Server) passkeyJSONError(w http.ResponseWriter, status int, code string
 // user. The returned options carry the challenge; the matching session data is
 // kept server-side and linked to the browser by a signed cookie.
 func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.session(r)
+	u, c, ok := s.sessionClaims(r)
 	if !ok {
 		s.passkeyJSONError(w, http.StatusUnauthorized, "not_signed_in")
 		return
 	}
 	if !s.sameOrigin(r) {
 		s.passkeyJSONError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if !s.recentlyAuthenticated(c) {
+		s.passkeyJSONError(w, http.StatusUnauthorized, "reauth_required")
 		return
 	}
 	wu, err := s.webauthnUser(u.Email)
@@ -485,13 +489,17 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 // handlePasskeyRegisterFinish verifies the authenticator's response and stores
 // the new credential.
 func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.session(r)
+	u, c, ok := s.sessionClaims(r)
 	if !ok {
 		s.passkeyJSONError(w, http.StatusUnauthorized, "not_signed_in")
 		return
 	}
 	if !s.sameOrigin(r) {
 		s.passkeyJSONError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if !s.recentlyAuthenticated(c) {
+		s.passkeyJSONError(w, http.StatusUnauthorized, "reauth_required")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxPasskeyBody)

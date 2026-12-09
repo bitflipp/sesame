@@ -26,7 +26,18 @@
     });
   }
 
+  // A stale session may not add passkeys: send the user through a fresh
+  // sign-in and bring them back here.
+  function reauth(err) {
+    if (err && err.message === 'reauth_required') {
+      location.assign('/login?reauth=1&rd=' + encodeURIComponent(location.href));
+      return true;
+    }
+    return false;
+  }
+
   function showError(el, err) {
+    if (reauth(err)) { return; }
     if (!el) { return; }
     el.hidden = false;
     el.textContent = el.dataset.message || 'Passkey request failed.';

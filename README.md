@@ -161,6 +161,9 @@ The passkey endpoints answer JSON instead, since only the page script calls them
 - Sessions are stateless, so signing out only clears the browser's copy. To revoke one user's sessions
   immediately, set `sessions_valid_after = 2026-01-02T03:04:05Z` on their `[[users]]` entry (sessions
   issued earlier stop working); removing the user or rotating `secret` also works.
+- Adding a passkey needs a sign-in from the last `passkey.register_max_age` (default `5m`); older
+  sessions are sent through a fresh code or passkey sign-in first, so a leaked cookie can't plant a
+  durable credential.
 - Pending codes live in memory, so a restart invalidates unredeemed codes. Requesting a code while one
   is pending resends it and keeps its attempt count, so strangers cannot invalidate yours.
 - Passkeys are client-side discoverable credentials, so sign-in needs no username and reveals whether

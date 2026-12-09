@@ -125,7 +125,9 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 
 func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	rd := s.safeRedirect(r.URL.Query().Get("rd"))
-	if _, ok := s.session(r); ok {
+	// ?reauth=1 shows the form to a signed-in user so they can mint a fresh
+	// session (used before registering a passkey).
+	if _, ok := s.session(r); ok && r.URL.Query().Get("reauth") != "1" {
 		if rd != "" {
 			http.Redirect(w, r, rd, http.StatusFound)
 			return
