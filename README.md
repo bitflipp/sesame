@@ -158,6 +158,9 @@ The passkey endpoints answer JSON instead, since only the page script calls them
   distinct bytes; generate a random one.
 - `smtp.tls = "none"` sends codes unencrypted and warns at startup; use `starttls` or `tls` unless the
   relay is on localhost.
+- Sessions are stateless, so signing out only clears the browser's copy. To revoke one user's sessions
+  immediately, set `sessions_valid_after = 2026-01-02T03:04:05Z` on their `[[users]]` entry (sessions
+  issued earlier stop working); removing the user or rotating `secret` also works.
 - Pending codes live in memory, so a restart invalidates unredeemed codes. Requesting a code while one
   is pending resends it and keeps its attempt count, so strangers cannot invalidate yours.
 - Passkeys are client-side discoverable credentials, so sign-in needs no username and reveals whether

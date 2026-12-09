@@ -415,7 +415,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func sessionCookie(s *Server, email string) *http.Cookie {
-	v := s.sign(claims{Kind: kindSession, Email: email, Expires: s.now().Add(time.Hour).Unix()})
+	v := s.sign(claims{Kind: kindSession, Email: email, Issued: s.now().Unix(), Expires: s.now().Add(time.Hour).Unix()})
 	return &http.Cookie{Name: "sesame", Value: v}
 }
 

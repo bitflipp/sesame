@@ -35,6 +35,7 @@ store   = "/var/lib/sesame/passkeys.db"  # bbolt file holding credential records
 email  = "alice@example.org"
 name   = "Alice"
 groups = ["admins", "dev"]
+# sessions_valid_after = 2026-01-02T03:04:05Z   # revoke this user's sessions issued before this instant
 
 # Per-host authorization. Hosts matched by no rule are denied (403).
 # Subjects: "user:<email>", "group:<name>", or "*" for any signed-in user.

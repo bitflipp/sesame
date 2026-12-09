@@ -32,6 +32,11 @@ type claims struct {
 	Kind    string `json:"k"`
 	Email   string `json:"e"`
 	Expires int64  `json:"x"`
+	// Issued is when the user last authenticated (code or passkey). It drives
+	// per-user revocation (sessions_valid_after) and the fresh-login
+	// requirement for registering passkeys. Cookies minted before it existed
+	// carry 0, which counts as "not recently authenticated".
+	Issued int64 `json:"i,omitempty"`
 }
 
 type Server struct {
@@ -197,7 +202,7 @@ func (s *Server) setCookie(w http.ResponseWriter, name, value, domain, sameSite 
 
 func (s *Server) setSession(w http.ResponseWriter, email string) {
 	life := s.cfg.Session.Lifetime
-	v := s.sign(claims{Kind: kindSession, Email: email, Expires: s.now().Add(life).Unix()})
+	v := s.sign(claims{Kind: kindSession, Email: email, Issued: s.now().Unix(), Expires: s.now().Add(life).Unix()})
 	s.setCookie(w, s.cfg.Session.CookieName, v, s.cfg.Session.CookieDomain, "lax", int(life.Seconds()))
 }
 
@@ -210,15 +215,27 @@ func (s *Server) setPending(w http.ResponseWriter, email string) {
 // session returns the signed-in user, if the request carries a valid session
 // for an address that is still allowed.
 func (s *Server) session(r *http.Request) (User, bool) {
+	u, _, ok := s.sessionClaims(r)
+	return u, ok
+}
+
+// sessionClaims is session plus the verified cookie claims. A session minted
+// before the user's sessions_valid_after cutoff is rejected, which is how an
+// operator revokes the sessions of one user without rotating the secret.
+func (s *Server) sessionClaims(r *http.Request) (User, claims, bool) {
 	ck, err := r.Cookie(s.cfg.Session.CookieName)
 	if err != nil {
-		return User{}, false
+		return User{}, claims{}, false
 	}
 	c, err := s.parse(ck.Value, kindSession)
 	if err != nil {
-		return User{}, false
+		return User{}, claims{}, false
 	}
-	return s.cfg.Lookup(c.Email)
+	u, ok := s.cfg.Lookup(c.Email)
+	if !ok || (!u.SessionsValidAfter.IsZero() && c.Issued < u.SessionsValidAfter.Unix()) {
+		return User{}, claims{}, false
+	}
+	return u, c, true
 }
 
 // handleVerify implements Caddy's forward_auth contract: 2xx with identity

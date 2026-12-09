@@ -90,6 +90,10 @@ type User struct {
 	Email  string   `toml:"email"`
 	Name   string   `toml:"name"`
 	Groups []string `toml:"groups"`
+
+	// SessionsValidAfter, when set, rejects this user's sessions issued
+	// before that instant (an RFC 3339 timestamp) so they must sign in again.
+	SessionsValidAfter time.Time `toml:"sessions_valid_after"`
 }
 
 // placeholderSecret is the value shipped in sesame.example.toml. Copying it
