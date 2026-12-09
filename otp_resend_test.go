@@ -20,6 +20,12 @@ func TestOTPResendKeepsPendingCode(t *testing.T) {
 	if err != nil || second != first {
 		t.Fatalf("pending code replaced: %q -> %q (%v)", first, second, err)
 	}
+	if n := len(s.issued["e:a@x"]); n != 1 {
+		t.Errorf("resend charged the email bucket: %d", n)
+	}
+	if n := len(s.issued["i:2.2.2.2"]); n != 1 {
+		t.Errorf("resend did not charge the IP bucket: %d", n)
+	}
 	if s.Verify("a@x", "x") || s.Verify("a@x", first) {
 		t.Error("attempt counter was reset by a re-request")
 	}
