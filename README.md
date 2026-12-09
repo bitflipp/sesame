@@ -164,6 +164,7 @@ The passkey endpoints answer JSON instead, since only the page script calls them
 - Adding a passkey needs a sign-in from the last `passkey.register_max_age` (default `5m`); older
   sessions are sent through a fresh code or passkey sign-in first, so a leaked cookie can't plant a
   durable credential.
+- `passkey.require_user_verification = true` demands a PIN or biometric for every passkey ceremony.
 - Pending codes live in memory, so a restart invalidates unredeemed codes. Requesting a code while one
   is pending resends it and keeps its attempt count, so strangers cannot invalidate yours.
 - Passkeys are client-side discoverable credentials, so sign-in needs no username and reveals whether

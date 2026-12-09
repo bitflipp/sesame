@@ -31,6 +31,7 @@ store   = "/var/lib/sesame/passkeys.db"  # bbolt file holding credential records
                                        # must be the portal host or a parent of it
 # rp_name = "Sesame"                   # name authenticators display when asking to create a passkey
 # register_max_age = "5m"              # adding a passkey needs a sign-in at least this recent
+# require_user_verification = false    # true: demand a PIN/biometric (PIN-less security keys stop working)
 
 [[users]]                           # only these addresses can sign in; name and groups are optional
 email  = "alice@example.org"

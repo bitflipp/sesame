@@ -468,9 +468,16 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 		s.passkeyJSONError(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	creation, session, err := s.webauthn.BeginMediatedRegistration(wu, protocol.MediationDefault,
+	regOpts := []webauthn.RegistrationOption{
 		webauthn.WithExclusions(webauthn.Credentials(wu.creds).CredentialDescriptors()),
-	)
+	}
+	if s.cfg.Passkey.RequireUserVerification {
+		regOpts = append(regOpts, webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
+			ResidentKey:      protocol.ResidentKeyRequirementRequired,
+			UserVerification: protocol.VerificationRequired,
+		}))
+	}
+	creation, session, err := s.webauthn.BeginMediatedRegistration(wu, protocol.MediationDefault, regOpts...)
 	if err != nil {
 		s.logf("passkey register begin for %s: %v", u.Email, err)
 		s.passkeyJSONError(w, http.StatusInternalServerError, "internal")
@@ -554,7 +561,11 @@ func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request)
 		s.passkeyJSONError(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
-	assertion, session, err := s.webauthn.BeginDiscoverableLogin()
+	var opts []webauthn.LoginOption
+	if s.cfg.Passkey.RequireUserVerification {
+		opts = append(opts, webauthn.WithUserVerification(protocol.VerificationRequired))
+	}
+	assertion, session, err := s.webauthn.BeginDiscoverableLogin(opts...)
 	if err != nil {
 		s.logf("passkey login begin: %v", err)
 		s.passkeyJSONError(w, http.StatusInternalServerError, "internal")

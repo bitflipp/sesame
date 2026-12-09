@@ -73,8 +73,11 @@ type PasskeyConfig struct {
 	RPName string `toml:"rp_name"`
 
 	// RegisterMaxAge is how recently the user must have signed in (by code or
-	// passkey) to add a passkey; default 5m.
-	RegisterMaxAge time.Duration `toml:"register_max_age"`
+	// passkey) to add a passkey; default 5m. RequireUserVerification demands a
+	// PIN or biometric for every passkey ceremony; off by default so PIN-less
+	// security keys keep working.
+	RegisterMaxAge          time.Duration `toml:"register_max_age"`
+	RequireUserVerification bool          `toml:"require_user_verification"`
 }
 
 // AccessRule grants the listed subjects access to a protected host. Domain is
