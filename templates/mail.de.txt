@@ -1,4 +1,4 @@
-{{define "subject"}}Dein Anmeldecode: {{.Code}}{{end}}
+{{define "subject"}}Dein Anmeldecode{{end}}
 {{- define "body" -}}
 Dein Einmalcode für die Anmeldung lautet:
 

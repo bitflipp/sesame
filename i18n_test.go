@@ -101,7 +101,7 @@ func TestLangSwitcher(t *testing.T) {
 
 func TestGermanMail(t *testing.T) {
 	b, err := buildMessage("a@example.com", "b@corp.test", "123", 10*time.Minute, "de", time.Now())
-	if err != nil || !strings.Contains(string(b), "Subject: Dein Anmeldecode: 123") || !strings.Contains(string(b), "10 Minuten") {
+	if err != nil || !strings.Contains(string(b), "Subject: Dein Anmeldecode\r\n") || !strings.Contains(string(b), "10 Minuten") {
 		t.Errorf("%v\n%s", err, b)
 	}
 	b, _ = buildMessage("a@example.com", "b@corp.test", "123", time.Minute, "xx", time.Now())

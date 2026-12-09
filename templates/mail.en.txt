@@ -1,4 +1,4 @@
-{{define "subject"}}Your sign-in code: {{.Code}}{{end}}
+{{define "subject"}}Your sign-in code{{end}}
 {{- define "body" -}}
 Your one-time sign-in code is:
 

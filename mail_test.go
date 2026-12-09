@@ -18,7 +18,7 @@ func TestBuildMessage(t *testing.T) {
 	for _, want := range []string{
 		"From: Sesame <a@example.com>\r\n",
 		"To: bob@corp.test\r\n",
-		"Subject: Your sign-in code: 12345678\r\n",
+		"Subject: Your sign-in code\r\n",
 		"Date: Fri, 02 Jan 2026 03:04:05 +0000\r\n",
 		"Content-Type: text/plain; charset=utf-8\r\n\r\nYour one-time sign-in code is:\r\n\r\n    12345678\r\n\r\n",
 		"It expires in 10 minutes.",
