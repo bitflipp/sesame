@@ -296,6 +296,22 @@ func (s *Server) safeRedirect(rd string) string {
 	return ""
 }
 
+// rateKey is the per-client key for rate limits: the client IP, with IPv6
+// addresses collapsed to their /64 so one subscriber cannot mint unlimited
+// "distinct" clients from a delegated prefix.
+func (s *Server) rateKey(r *http.Request) string {
+	ip := s.clientIP(r)
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || addr.Is4() {
+		return ip
+	}
+	p, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
 // clientIP returns the peer address, or X-Forwarded-For's last hop when the
 // peer is a trusted proxy. X-Forwarded-For from an untrusted peer is ignored;
 // the first time that happens it is logged, because it usually means the proxy

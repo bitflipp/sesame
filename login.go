@@ -152,7 +152,7 @@ func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// mail is sent in the background so timing doesn't reveal it either.
 	if _, ok := s.cfg.Lookup(email); ok {
 		lang := s.lang(r)
-		code, err := s.otp.Issue(email, s.clientIP(r))
+		code, err := s.otp.Issue(email, s.rateKey(r))
 		if err != nil {
 			s.logf("token for %s not issued: %v", email, err)
 		} else {

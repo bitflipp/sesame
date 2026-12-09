@@ -542,7 +542,7 @@ func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request)
 		s.passkeyJSONError(w, http.StatusForbidden, "forbidden")
 		return
 	}
-	if !s.passkeyBegins.allow(s.clientIP(r)) {
+	if !s.passkeyBegins.allow(s.rateKey(r)) {
 		s.passkeyJSONError(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
