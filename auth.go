@@ -52,18 +52,26 @@ type Server struct {
 	ceremony *ceremonyStore
 
 	// passkeyBegins bounds the unauthenticated login-begin endpoint per IP.
-	passkeyBegins *beginLimiter
+	passkeyBegins *fixedWindowLimiter
+
+	// submits bounds the login/token form submissions per IP: those handlers
+	// buffer the request body and log, so unbounded posts would cost memory
+	// and log space.
+	submits *fixedWindowLimiter
 
 	// warnUntrustedXFF rate-limits the "X-Forwarded-For ignored" warning to one
 	// line per process.
 	warnUntrustedXFF sync.Once
+	// warnUntrustedForward does the same for forwarded /verify headers.
+	warnUntrustedForward sync.Once
 }
 
 func NewServer(cfg *Config, sender Sender) (*Server, error) {
 	s := &Server{
 		cfg: cfg, otp: NewOTPStore(cfg.Token), sender: sender, now: time.Now,
 		ceremony:      newCeremonyStore(passkeyCeremonyTTL),
-		passkeyBegins: newBeginLimiter(passkeyBeginLimit, passkeyBeginWindow),
+		passkeyBegins: newFixedWindowLimiter(passkeyBeginLimit, passkeyBeginWindow),
+		submits:       newFixedWindowLimiter(submitLimit, submitWindow),
 	}
 	if cfg.PasskeysEnabled() {
 		// One relying party covers the portal origin. The RP ID defaults to the
@@ -239,10 +247,25 @@ func (s *Server) sessionClaims(r *http.Request) (User, claims, bool) {
 }
 
 // handleVerify implements Caddy's forward_auth contract: 2xx with identity
-// headers when signed in, otherwise a redirect to the login portal.
+// headers when signed in, otherwise a redirect to the login portal. The
+// forwarded Host/Proto/Uri headers decide authorization and the return
+// redirect, so they are honored only when the peer is a trusted proxy — the
+// same policy as X-Forwarded-For in clientIP. Without them no host matches an
+// access rule, so a direct (unproxied) caller is denied rather than tricked.
 func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
+	host := r.Header.Get("X-Forwarded-Host")
+	proto := firstNonEmpty(r.Header.Get("X-Forwarded-Proto"), "https")
+	uri := firstNonEmpty(r.Header.Get("X-Forwarded-Uri"), "/")
+	if !s.trustedPeer(r) {
+		if host != "" || r.Header.Get("X-Forwarded-Proto") != "" || r.Header.Get("X-Forwarded-Uri") != "" {
+			s.warnUntrustedForward.Do(func() {
+				s.logf("ignoring X-Forwarded-Host/Proto/Uri from untrusted peer %s: add the proxy to trusted_proxies", r.RemoteAddr)
+			})
+		}
+		host, proto, uri = "", "https", "/"
+	}
 	if u, ok := s.session(r); ok {
-		if !s.cfg.Authorize(u, r.Header.Get("X-Forwarded-Host")) {
+		if !s.cfg.Authorize(u, host) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -255,15 +278,12 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 		h.Set("Remote-Email", u.Email)
 		h.Set("Remote-Name", name)
 		h.Set("Remote-Groups", strings.Join(u.Groups, ","))
-		for k, v := range s.cfg.ExtraHeaders(u, r.Header.Get("X-Forwarded-Host")) {
+		for k, v := range s.cfg.ExtraHeaders(u, host) {
 			h[k] = v
 		}
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	proto := firstNonEmpty(r.Header.Get("X-Forwarded-Proto"), "https")
-	host := r.Header.Get("X-Forwarded-Host")
-	uri := firstNonEmpty(r.Header.Get("X-Forwarded-Uri"), "/")
 	target := s.cfg.external.JoinPath("login")
 	if host != "" {
 		q := target.Query()
@@ -338,30 +358,46 @@ func (s *Server) rateKey(r *http.Request) string {
 	return p.String()
 }
 
-// clientIP returns the peer address, or X-Forwarded-For's last hop when the
-// peer is a trusted proxy. X-Forwarded-For from an untrusted peer is ignored;
-// the first time that happens it is logged, because it usually means the proxy
-// is missing from trusted_proxies and every client shares one rate-limit bucket.
-func (s *Server) clientIP(r *http.Request) string {
+// peerAddr parses the request's peer address. The returned string is the raw
+// host when it is not an IP address; the Addr is invalid in that case.
+func peerAddr(r *http.Request) (netip.Addr, string) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
 	addr, err := netip.ParseAddr(host)
 	if err != nil {
-		return host
+		return netip.Addr{}, host
 	}
-	addr = addr.Unmap()
+	return addr.Unmap(), host
+}
 
-	trusted := false
+// trustedPeer reports whether the connection's peer is a configured proxy,
+// which is what makes the forwarded headers believable.
+func (s *Server) trustedPeer(r *http.Request) bool {
+	addr, _ := peerAddr(r)
+	if !addr.IsValid() {
+		return false
+	}
 	for _, p := range s.cfg.trusted {
 		if p.Contains(addr) {
-			trusted = true
-			break
+			return true
 		}
 	}
+	return false
+}
+
+// clientIP returns the peer address, or X-Forwarded-For's last hop when the
+// peer is a trusted proxy. X-Forwarded-For from an untrusted peer is ignored;
+// the first time that happens it is logged, because it usually means the proxy
+// is missing from trusted_proxies and every client shares one rate-limit bucket.
+func (s *Server) clientIP(r *http.Request) string {
+	addr, host := peerAddr(r)
+	if !addr.IsValid() {
+		return host
+	}
 	xff := r.Header.Get("X-Forwarded-For")
-	if !trusted {
+	if !s.trustedPeer(r) {
 		if xff != "" {
 			s.warnUntrustedXFF.Do(func() {
 				s.logf("ignoring X-Forwarded-For %q from untrusted peer %s: add the proxy to trusted_proxies, otherwise all clients share one rate-limit bucket", xff, addr)
@@ -388,6 +424,7 @@ func (s *Server) Run(stop <-chan struct{}) {
 			s.otp.Sweep()
 			s.ceremony.sweep()
 			s.passkeyBegins.sweep()
+			s.submits.sweep()
 		case <-stop:
 			return
 		}

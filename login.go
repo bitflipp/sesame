@@ -7,10 +7,23 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 //go:embed templates/*.html
 var templateFS embed.FS
+
+const (
+	// maxFormBody bounds the urlencoded forms the portal accepts; email,
+	// code, rd and a base64 credential id all fit in a fraction of it.
+	maxFormBody = 16 << 10
+
+	// submitLimit caps login/token form submissions per client IP per
+	// submitWindow. They buffer the body and log, so unbounded posts would
+	// cost memory and log space; real users stay far below it.
+	submitLimit  = 30
+	submitWindow = 5 * time.Minute
+)
 
 var pages = map[string]*template.Template{}
 
@@ -139,10 +152,15 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
+	if !s.submits.allow(s.rateKey(r)) {
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return
+	}
 	if !s.sameOrigin(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBody)
 	rd := s.safeRedirect(r.FormValue("rd"))
 	email, err := normalizeEmail(r.FormValue("email"))
 	if err != nil {
@@ -194,10 +212,15 @@ func (s *Server) handleTokenForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTokenSubmit(w http.ResponseWriter, r *http.Request) {
+	if !s.submits.allow(s.rateKey(r)) {
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return
+	}
 	if !s.sameOrigin(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBody)
 	rd := s.safeRedirect(r.FormValue("rd"))
 	email, ok := s.pendingEmail(r)
 	if !ok {

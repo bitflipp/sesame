@@ -281,6 +281,7 @@ func TestPasskeyRegisterAndLogin(t *testing.T) {
 
 	// That session satisfies forward_auth.
 	r := httptest.NewRequest("GET", "/verify", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.AddCookie(newSession)
 	r.Header.Set("X-Forwarded-Host", "app.example.com")
 	vw := httptest.NewRecorder()

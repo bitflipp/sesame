@@ -15,7 +15,9 @@ lifetime      = "12h"
 length              = 8        # digits
 ttl                 = "10m"
 max_attempts        = 5        # wrong guesses before the token is discarded
-rate_limit_per_hour = 5        # tokens per email address and per client IP
+rate_limit_per_hour = 5        # new codes per email address and per client IP; a resend of the
+                              # still-pending code counts against the IP limit only, so a stranger
+                              # requesting your address cannot lock you out
 
 [smtp]
 host     = "smtp.example.com"

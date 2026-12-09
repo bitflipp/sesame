@@ -256,6 +256,7 @@ func TestVerifyEdgeCases(t *testing.T) {
 	c := sessionCookie(s, "alice@example.com")
 	c.Value += "x"
 	r := httptest.NewRequest("GET", "/verify", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.AddCookie(c)
 	r.Header.Set("X-Forwarded-Host", "app.example.com")
 	w := httptest.NewRecorder()
@@ -265,6 +266,7 @@ func TestVerifyEdgeCases(t *testing.T) {
 	}
 	// Wildcard-only user may not reach hosts outside their rules.
 	r = httptest.NewRequest("GET", "/verify", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.AddCookie(sessionCookie(s, "alice@example.com"))
 	r.Header.Set("X-Forwarded-Host", "unlisted.example.com")
 	w = httptest.NewRecorder()

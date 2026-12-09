@@ -171,25 +171,47 @@ func TestSameOriginHeaderValues(t *testing.T) {
 }
 
 // TestRateLimitBucketsIndependent checks that neither rate-limit bucket is
-// charged when the other rejects the request, and that both recover once the
-// hour-long window slides.
+// charged when the other rejects the request, that a resend charges only the
+// IP bucket, and that both recover once the hour-long window slides. New codes
+// require a pending-code expiry (TTL 1m) between issues, since a request while
+// a code is pending is a resend.
 func TestRateLimitBucketsIndependent(t *testing.T) {
 	now := time.Now()
 	st := NewOTPStore(TokenConfig{Length: 8, TTL: time.Minute, MaxAttempts: 5, RateLimitPerHour: 2})
 	st.now = func() time.Time { return now }
 
+	// A resend from any IP leaves the email bucket alone.
 	st.Issue("a@x", "1.1.1.1")
-	st.Issue("a@x", "1.1.1.1")
-	if _, err := st.Issue("a@x", "2.2.2.2"); err != ErrRateLimited { // email bucket full
+	if _, err := st.Issue("a@x", "2.2.2.2"); err != nil {
+		t.Fatalf("resend limited: %v", err)
+	}
+	if n := len(st.issued["e:a@x"]); n != 1 {
+		t.Errorf("resend charged the email bucket: %d", n)
+	}
+	if n := len(st.issued["i:2.2.2.2"]); n != 1 {
+		t.Errorf("resend did not charge the IP bucket: %d", n)
+	}
+
+	// Two new codes fill the email bucket; a third new code is refused
+	// without charging the fresh IP's bucket.
+	now = now.Add(2 * time.Minute)
+	st.Issue("a@x", "1.1.1.1") // new code: e:a@x = 2
+	now = now.Add(2 * time.Minute)
+	if _, err := st.Issue("a@x", "3.3.3.3"); err != ErrRateLimited { // email bucket full
 		t.Fatalf("email bucket not enforced: %v", err)
 	}
-	if n := len(st.issued["i:2.2.2.2"]); n != 0 {
+	if n := len(st.issued["i:3.3.3.3"]); n != 0 {
 		t.Errorf("email-limited request charged the IP bucket: %d", n)
 	}
-	if _, err := st.Issue("b@x", "1.1.1.1"); err != ErrRateLimited { // IP bucket full
+	// The full IP bucket blocks a new code for another address without
+	// charging its email bucket.
+	if _, err := st.Issue("b@x", "2.2.2.2"); err != nil { // new code: i:2.2.2.2 = 2
+		t.Fatalf("fresh address limited: %v", err)
+	}
+	if _, err := st.Issue("c@x", "2.2.2.2"); err != ErrRateLimited { // IP bucket full
 		t.Fatalf("IP bucket not enforced: %v", err)
 	}
-	if n := len(st.issued["e:b@x"]); n != 0 {
+	if n := len(st.issued["e:c@x"]); n != 0 {
 		t.Errorf("IP-limited request charged the email bucket: %d", n)
 	}
 	now = now.Add(61 * time.Minute)
@@ -220,6 +242,104 @@ func TestClientIPUnmapped(t *testing.T) {
 		}
 		if got := s.clientIP(r); got != tc.want {
 			t.Errorf("clientIP(%q,%q) = %q, want %q", tc.remote, tc.xff, got, tc.want)
+		}
+	}
+}
+
+// TestVerifyIgnoresUntrustedForwardedHeaders drives /verify from a peer that is
+// not a trusted proxy: the forwarded Host/Proto/Uri headers decide
+// authorization and the login redirect, so they must be ignored there. A
+// trusted peer still gets them honored.
+func TestVerifyIgnoresUntrustedForwardedHeaders(t *testing.T) {
+	s, _ := newTestServer(t)
+	verify := func(remote string, authed bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/verify", nil)
+		r.RemoteAddr = remote
+		if authed {
+			r.AddCookie(sessionCookie(s, "alice@example.com"))
+		}
+		r.Header.Set("X-Forwarded-Proto", "https")
+		r.Header.Set("X-Forwarded-Host", "app.example.com")
+		r.Header.Set("X-Forwarded-Uri", "/a?b=c")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	// A valid session is denied: without a trusted host no access rule matches.
+	if w := verify("203.0.113.9:1234", true); w.Code != http.StatusForbidden {
+		t.Errorf("untrusted peer with session: %d, want 403", w.Code)
+	}
+	// Unauthenticated: the redirect carries no rd, since host and uri are gone.
+	w := verify("203.0.113.9:1234", false)
+	if w.Code != http.StatusFound {
+		t.Fatalf("untrusted peer without session: %d", w.Code)
+	}
+	if loc, _ := url.Parse(w.Header().Get("Location")); loc.Path != "/login" || loc.Query().Get("rd") != "" {
+		t.Errorf("redirect leaks forwarded data: %s", loc)
+	}
+	// The same request from the trusted proxy behaves as before.
+	if w := verify("127.0.0.1:1234", true); w.Code != http.StatusOK {
+		t.Errorf("trusted peer with session: %d, want 200", w.Code)
+	}
+	w = verify("127.0.0.1:1234", false)
+	loc, _ := url.Parse(w.Header().Get("Location"))
+	if loc.Query().Get("rd") != "https://app.example.com/a?b=c" {
+		t.Errorf("trusted peer lost the rd: %s", loc)
+	}
+}
+
+// TestSubmitRateLimit checks the per-IP cap on login/token form submissions.
+func TestSubmitRateLimit(t *testing.T) {
+	s, _ := newTestServer(t)
+	form := url.Values{"email": {"alice@example.com"}}
+	for i := 0; i < submitLimit; i++ {
+		if w := do(s, "POST", "/login", form); w.Code != http.StatusSeeOther {
+			t.Fatalf("submit %d: %d", i+1, w.Code)
+		}
+	}
+	w := do(s, "POST", "/login", form)
+	if w.Code != http.StatusTooManyRequests {
+		t.Errorf("submit beyond the limit: %d, want 429", w.Code)
+	}
+	// Another client is unaffected, and the window is per endpoint pair but
+	// shared between the two, so /token is capped too.
+	r := httptest.NewRequest("POST", "/token", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", testOrigin)
+	r.RemoteAddr = "203.0.113.9:1234"
+	w2 := httptest.NewRecorder()
+	s.ServeHTTP(w2, r)
+	if w2.Code != http.StatusSeeOther && w2.Code != http.StatusFound {
+		t.Errorf("other IP limited: %d", w2.Code)
+	}
+}
+
+// TestFormBodyBounded checks that oversized form posts are refused instead of
+// buffered whole.
+func TestFormBodyBounded(t *testing.T) {
+	s, _ := newTestServer(t)
+	for _, target := range []string{"/login", "/token"} {
+		r := httptest.NewRequest("POST", target, strings.NewReader("email="+strings.Repeat("a", maxFormBody)))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", testOrigin)
+		if target == "/token" {
+			// Without a pending cookie the handler redirects before reading
+			// the form; with one it must hit the body cap at the code field.
+			r.AddCookie(&http.Cookie{Name: s.pendingCookieName(), Value: s.sign(claims{
+				Kind: kindPending, Email: "alice@example.com", Expires: s.now().Add(time.Minute).Unix(),
+			})})
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		// The capped body parses as an empty form: /login rejects the blank
+		// email with 400, /token treats the blank code as wrong (401). What
+		// matters is that neither accepts it.
+		want := http.StatusBadRequest
+		if target == "/token" {
+			want = http.StatusUnauthorized
+		}
+		if w.Code != want {
+			t.Errorf("%s oversized body: %d, want %d", target, w.Code, want)
 		}
 	}
 }

@@ -307,10 +307,10 @@ func newCeremonyStore(ttl time.Duration) *ceremonyStore {
 	return &ceremonyStore{m: map[string]ceremony{}, ttl: ttl, now: time.Now}
 }
 
-// beginLimiter is a fixed-window per-IP counter for the unauthenticated login
-// begin endpoint. That endpoint allocates server-side ceremony state, so an
-// unbounded caller could otherwise grow memory without ever finishing.
-type beginLimiter struct {
+// fixedWindowLimiter is a fixed-window per-key counter (rate limiting without
+// a dependency). It bounds endpoints that allocate server-side state or buffer
+// request bodies, so an unbounded caller cannot grow memory without finishing.
+type fixedWindowLimiter struct {
 	mu     sync.Mutex
 	hits   map[string][]time.Time
 	limit  int
@@ -318,11 +318,11 @@ type beginLimiter struct {
 	now    func() time.Time
 }
 
-func newBeginLimiter(limit int, window time.Duration) *beginLimiter {
-	return &beginLimiter{hits: map[string][]time.Time{}, limit: limit, window: window, now: time.Now}
+func newFixedWindowLimiter(limit int, window time.Duration) *fixedWindowLimiter {
+	return &fixedWindowLimiter{hits: map[string][]time.Time{}, limit: limit, window: window, now: time.Now}
 }
 
-func (l *beginLimiter) allow(key string) bool {
+func (l *fixedWindowLimiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -335,7 +335,7 @@ func (l *beginLimiter) allow(key string) bool {
 	return true
 }
 
-func (l *beginLimiter) sweep() {
+func (l *fixedWindowLimiter) sweep() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	cutoff := l.now().Add(-l.window)
@@ -658,6 +658,7 @@ func (s *Server) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBody)
 	if id, err := base64.RawURLEncoding.DecodeString(r.FormValue("id")); err == nil {
 		if err := s.passkeys.Delete(u.Email, id); err != nil {
 			s.logf("deleting passkey for %s: %v", u.Email, err)
