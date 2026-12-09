@@ -158,6 +158,9 @@ The passkey endpoints answer JSON instead, since only the page script calls them
   distinct bytes; generate a random one.
 - `smtp.tls = "none"` sends codes unencrypted and warns at startup; use `starttls` or `tls` unless the
   relay is on localhost.
+- The session cookie is sent to every app under `cookie_domain`, so a compromised app could replay it.
+  Strip it before proxying (Caddy: `header_up -Cookie`, or remove just the `sesame` cookie), and don't
+  expose `/verify` to the internet — it trusts `X-Forwarded-Host` from Caddy.
 - Sessions are stateless, so signing out only clears the browser's copy. To revoke one user's sessions
   immediately, set `sessions_valid_after = 2026-01-02T03:04:05Z` on their `[[users]]` entry (sessions
   issued earlier stop working); removing the user or rotating `secret` also works.
@@ -165,6 +168,8 @@ The passkey endpoints answer JSON instead, since only the page script calls them
   sessions are sent through a fresh code or passkey sign-in first, so a leaked cookie can't plant a
   durable credential.
 - `passkey.require_user_verification = true` demands a PIN or biometric for every passkey ceremony.
+- The sign-in code is in the email body only, never the subject. Per-IP limits treat an IPv6 /64 as
+  one client.
 - Pending codes live in memory, so a restart invalidates unredeemed codes. Requesting a code while one
   is pending resends it and keeps its attempt count, so strangers cannot invalidate yours.
 - Passkeys are client-side discoverable credentials, so sign-in needs no username and reveals whether
