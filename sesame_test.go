@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const testSecret = "0123456789abcdefghijklmnopqrstuv"
+
 type fakeSender struct {
 	codes chan string
 }
@@ -22,7 +24,7 @@ func testConfig(t *testing.T) *Config {
 	t.Helper()
 	c := &Config{
 		ExternalURL: "https://auth.example.com",
-		Secret:      strings.Repeat("k", 32),
+		Secret:      testSecret,
 		Session:     SessionConfig{CookieDomain: "example.com"},
 		SMTP:        SMTPConfig{Host: "localhost", From: "Sesame <a@example.com>"},
 		Access: []AccessRule{
@@ -97,7 +99,7 @@ func TestConfigValidation(t *testing.T) {
 	}
 	for name, mut := range mutations {
 		c := &Config{
-			ExternalURL: "https://auth.example.com", Secret: strings.Repeat("k", 32),
+			ExternalURL: "https://auth.example.com", Secret: testSecret,
 			Session: SessionConfig{CookieDomain: "example.com"},
 			SMTP:    SMTPConfig{Host: "h", From: "a@example.com"},
 			Users:   []User{{Email: "a@example.com"}},
@@ -498,7 +500,7 @@ func TestCookieDomainRejectsTopLevelDomain(t *testing.T) {
 	base := func(ext, domain string) *Config {
 		return &Config{
 			ExternalURL: ext,
-			Secret:      strings.Repeat("k", 32),
+			Secret:      testSecret,
 			Session:     SessionConfig{CookieDomain: domain},
 			SMTP:        SMTPConfig{Host: "localhost", From: "a@example.com"},
 			Users:       []User{{Email: "a@example.com"}},
@@ -542,7 +544,7 @@ func TestSameOriginFailsClosed(t *testing.T) {
 func TestAccessRuleHeaders(t *testing.T) {
 	c := &Config{
 		ExternalURL: "https://auth.example.com",
-		Secret:      strings.Repeat("k", 32),
+		Secret:      testSecret,
 		Session:     SessionConfig{CookieDomain: "example.com"},
 		SMTP:        SMTPConfig{Host: "localhost", From: "Sesame <a@example.com>"},
 		Access: []AccessRule{
@@ -576,7 +578,7 @@ func TestAccessRuleHeadersValidation(t *testing.T) {
 	} {
 		c := &Config{
 			ExternalURL: "https://auth.example.com",
-			Secret:      strings.Repeat("k", 32),
+			Secret:      testSecret,
 			Session:     SessionConfig{CookieDomain: "example.com"},
 			SMTP:        SMTPConfig{Host: "localhost", From: "a@example.com"},
 			Access:      []AccessRule{{Domain: "a.example.com", Subject: []string{"*"}, Headers: hdr}},

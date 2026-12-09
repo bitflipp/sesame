@@ -154,8 +154,8 @@ The passkey endpoints answer JSON instead, since only the page script calls them
   so a crafted `rd` cannot bounce users to another site.
 - Set `session.cookie_domain` to the registrable domain (`example.com`), not a public suffix such as
   `com` or `co.uk`; single-label domains are rejected at startup.
-- The example `secret` from `sesame.example.toml` is rejected; generate a random one. A secret with
-  very few distinct bytes is flagged with a startup warning.
+- The example `secret` from `sesame.example.toml` is rejected, as is a secret with fewer than 8
+  distinct bytes; generate a random one.
 - `smtp.tls = "none"` sends codes unencrypted and warns at startup; use `starttls` or `tls` unless the
   relay is on localhost.
 - Pending codes live in memory, so a restart invalidates unredeemed codes.

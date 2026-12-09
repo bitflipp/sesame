@@ -67,7 +67,7 @@ func TestLoadConfig(t *testing.T) {
 	}
 	good := `
 external_url = "https://auth.example.com"
-secret = "` + strings.Repeat("k", 32) + `"
+secret = "` + testSecret + `"
 [session]
 cookie_domain = "example.com"
 [smtp]
@@ -92,7 +92,7 @@ subject = ["*"]
 	if _, err := LoadConfig(write(strings.Replace(good, "32", "1", 1) + "x = [")); err == nil {
 		t.Error("syntax error accepted")
 	}
-	if _, err := LoadConfig(write(strings.Replace(good, strings.Repeat("k", 32), "short", 1))); err == nil {
+	if _, err := LoadConfig(write(strings.Replace(good, testSecret, "short", 1))); err == nil {
 		t.Error("invalid config accepted")
 	}
 	if _, err := LoadConfig(filepath.Join(dir, "missing.toml")); err == nil {

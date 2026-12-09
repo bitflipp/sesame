@@ -30,7 +30,7 @@ func passkeyConfig(t *testing.T) *Config {
 	t.Helper()
 	c := &Config{
 		ExternalURL: testOrigin,
-		Secret:      strings.Repeat("k", 32),
+		Secret:      testSecret,
 		Session:     SessionConfig{CookieDomain: testRPID},
 		SMTP:        SMTPConfig{Host: "localhost", From: "Sesame <a@example.com>"},
 		Access:      []AccessRule{{Domain: "app.example.com", Subject: []string{"*"}}},
@@ -471,7 +471,7 @@ func TestPasskeyStoreRoundTrip(t *testing.T) {
 func TestPasskeyConfigValidation(t *testing.T) {
 	base := func() *Config {
 		return &Config{
-			ExternalURL: testOrigin, Secret: strings.Repeat("k", 32),
+			ExternalURL: testOrigin, Secret: testSecret,
 			Session: SessionConfig{CookieDomain: testRPID},
 			SMTP:    SMTPConfig{Host: "h", From: "a@example.com"},
 			Users:   []User{{Email: "a@example.com"}},

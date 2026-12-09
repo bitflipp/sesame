@@ -139,6 +139,9 @@ func (c *Config) validate() error {
 	if secret == placeholderSecret {
 		return errors.New("secret is the example placeholder from sesame.example.toml; generate a random one")
 	}
+	if weakSecret([]byte(secret)) {
+		return errors.New("secret has fewer than 8 distinct bytes; use 32+ bytes of random data")
+	}
 	c.secretBytes = []byte(secret)
 
 	if c.DefaultLanguage == "" {
@@ -249,6 +252,9 @@ func (c *Config) validate() error {
 			return fmt.Errorf("users[%d]: %w", i, err)
 		}
 		u.Email = e
+		if _, dup := c.users[e]; dup {
+			return fmt.Errorf("users[%d]: duplicate email %q", i, e)
+		}
 		c.users[e] = u
 	}
 	if len(c.users) == 0 {
@@ -262,6 +268,10 @@ func (c *Config) validate() error {
 		r.Domain = strings.ToLower(strings.TrimSpace(r.Domain))
 		if r.Domain == "" || strings.ContainsAny(r.Domain, "/: ") || (strings.Contains(r.Domain, "*") && !strings.HasPrefix(r.Domain, "*.")) {
 			return fmt.Errorf("access[%d]: invalid domain %q", i, r.Domain)
+		}
+		// A wildcard over a bare TLD ("*.com") would grant every host under it.
+		if rest, ok := strings.CutPrefix(r.Domain, "*."); ok && labelCount(rest) < 2 && rest != s.CookieDomain {
+			return fmt.Errorf("access[%d]: wildcard domain %q must be under a registrable domain", i, r.Domain)
 		}
 		if len(r.Subject) == 0 {
 			return fmt.Errorf("access[%d]: subject must not be empty", i)
