@@ -195,6 +195,7 @@ func TestSafeRedirect(t *testing.T) {
 func TestVerifyUnauthenticated(t *testing.T) {
 	s, _ := newTestServer(t)
 	r := httptest.NewRequest("GET", "/verify", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-Proto", "https")
 	r.Header.Set("X-Forwarded-Host", "app.example.com")
 	r.Header.Set("X-Forwarded-Uri", "/a?b=c")
@@ -258,6 +259,7 @@ func TestFullLoginFlow(t *testing.T) {
 
 	// forward_auth check
 	r := httptest.NewRequest("GET", "/verify", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.AddCookie(session)
 	r.Header.Set("X-Forwarded-Host", "app.example.com")
 	w = httptest.NewRecorder()
@@ -346,6 +348,7 @@ func TestVerifyForbidden(t *testing.T) {
 	s, _ := newTestServer(t)
 	v := s.sign(claims{Kind: kindSession, Email: "bob@corp.test", Expires: s.now().Add(time.Hour).Unix()})
 	r := httptest.NewRequest("GET", "/verify", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.AddCookie(&http.Cookie{Name: "sesame", Value: v})
 	r.Header.Set("X-Forwarded-Host", "app.example.com")
 	w := httptest.NewRecorder()
@@ -487,6 +490,7 @@ func TestFriendlyErrors(t *testing.T) {
 	}
 	// forward_auth denial carries the friendly body too.
 	r := httptest.NewRequest("GET", "/verify", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.AddCookie(sessionCookie(s, "bob@corp.test"))
 	r.Header.Set("X-Forwarded-Host", "app.example.com")
 	w := httptest.NewRecorder()
@@ -594,6 +598,7 @@ func TestVerifyExtraHeaders(t *testing.T) {
 	s, _ := newTestServer(t)
 	s.cfg.Access[0].Headers = map[string]string{"X-Webauth-User": "{user}"}
 	r := httptest.NewRequest("GET", "/verify", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("X-Forwarded-Host", "app.example.com")
 	r.AddCookie(&http.Cookie{Name: s.cfg.Session.CookieName, Value: s.sign(claims{Kind: kindSession, Email: "alice@example.com", Expires: s.now().Add(time.Hour).Unix()})})
 	w := httptest.NewRecorder()

@@ -51,6 +51,7 @@ func TestSessionsValidAfter(t *testing.T) {
 
 	verify := func(c *http.Cookie) int {
 		r := httptest.NewRequest("GET", "/verify", nil)
+		r.RemoteAddr = "127.0.0.1:1234"
 		r.AddCookie(c)
 		r.Header.Set("X-Forwarded-Host", "open.example.com")
 		w := httptest.NewRecorder()
