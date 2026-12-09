@@ -35,6 +35,10 @@ func servePasskeyJS(w http.ResponseWriter, r *http.Request) {
 // challenges around.
 const passkeyCeremonyTTL = 5 * time.Minute
 
+// maxPasskeyBody bounds the JSON a ceremony response may carry; real
+// attestations are a few KiB. The library reads the body unbounded.
+const maxPasskeyBody = 64 << 10
+
 // passkeyBeginLimit caps login ceremonies started per client IP per
 // passkeyBeginWindow. Real users start one or two; the cap only bites abuse.
 const (
@@ -47,6 +51,7 @@ var (
 	bucketCredentials = []byte("credentials")
 
 	errPasskeyNotFound = errors.New("passkey not found")
+	errPasskeyConflict = errors.New("credential ID already registered to another account")
 )
 
 // Passkey is one stored credential record. Credential is kept whole and
@@ -160,14 +165,26 @@ func (s *PasskeyStore) Get(id []byte) (Passkey, error) {
 	return p, err
 }
 
-// Put stores a credential record.
+// Put stores a credential record. An ID already held by a different account is
+// refused: authenticators choose their own IDs, so without this check a user
+// could replace someone else's credential.
 func (s *PasskeyStore) Put(p Passkey) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
 	return s.db.Update(func(tx *bolt.Tx) error {
-		return tx.Bucket(bucketCredentials).Put(p.ID, raw)
+		b := tx.Bucket(bucketCredentials)
+		if v := b.Get(p.ID); v != nil {
+			var old Passkey
+			if err := json.Unmarshal(v, &old); err != nil {
+				return err
+			}
+			if old.Email != p.Email {
+				return errPasskeyConflict
+			}
+		}
+		return b.Put(p.ID, raw)
 	})
 }
 
@@ -477,6 +494,7 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 		s.passkeyJSONError(w, http.StatusForbidden, "forbidden")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxPasskeyBody)
 	id, ok := s.ceremonyID(r)
 	if !ok {
 		s.passkeyJSONError(w, http.StatusBadRequest, "no_ceremony")
@@ -504,6 +522,11 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 	}
 	p := Passkey{ID: cred.ID, Email: u.Email, Name: name, CreatedAt: s.now(), Credential: *cred}
 	if err := s.passkeys.Put(p); err != nil {
+		if errors.Is(err, errPasskeyConflict) {
+			s.logf("passkey registration for %s refused: %v", u.Email, err)
+			s.passkeyJSONError(w, http.StatusConflict, "credential_exists")
+			return
+		}
 		s.logf("storing passkey for %s: %v", u.Email, err)
 		s.passkeyJSONError(w, http.StatusInternalServerError, "internal")
 		return
@@ -546,6 +569,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		s.passkeyJSONError(w, http.StatusForbidden, "forbidden")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxPasskeyBody)
 	id, ok := s.ceremonyID(r)
 	if !ok {
 		s.passkeyJSONError(w, http.StatusBadRequest, "no_ceremony")
@@ -586,6 +610,9 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		// The user may have been removed between begin and finish.
 		s.passkeyJSONError(w, http.StatusForbidden, "forbidden")
 		return
+	}
+	if cred.Authenticator.CloneWarning {
+		s.logf("passkey for %s reported a sign-count regression: the authenticator may be cloned", email)
 	}
 	if err := s.passkeys.UpdateAfterLogin(email, *cred); err != nil {
 		// A stale counter could allow a cloned authenticator to go unnoticed,
